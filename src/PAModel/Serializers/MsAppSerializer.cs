@@ -55,6 +55,26 @@ internal static class MsAppSerializer
         return textReader.ReadToEnd();
     }
 
+    // Entry names are later used to build file paths when saving to sources,
+    // so reject the whole archive if any entry name contains a relative segment.
+    private static void EnsureEntryPathsAreValid(ZipArchive zip, ErrorContainer errors)
+    {
+        var hasInvalidEntry = false;
+        foreach (var entry in zip.Entries)
+        {
+            if (FilePath.HasRelativeSegment(entry.FullName))
+            {
+                errors.MsAppFormatError($"Entry '{entry.FullName}' has an invalid path.");
+                hasInvalidEntry = true;
+            }
+        }
+
+        if (hasInvalidEntry)
+        {
+            throw new DocumentException();
+        }
+    }
+
     public static CanvasDocument Load(Stream streamToMsapp, ErrorContainer errors)
     {
         _ = streamToMsapp ?? throw new ArgumentNullException(nameof(streamToMsapp));
@@ -94,6 +114,8 @@ internal static class MsAppSerializer
 
         using (var z = zipOpen)
         {
+            EnsureEntryPathsAreValid(z, errors);
+
             foreach (var entry in z.Entries)
             {
                 checksumMaker.AddFile(FileEntry.FromZip(entry).Name.ToMsAppPath(), entry.ToBytes());

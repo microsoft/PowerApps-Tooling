@@ -18,10 +18,17 @@ namespace Microsoft.PowerPlatform.Formulas.Tools.IO;
 public class DirectoryWriter
 {
     private readonly string _directory;
+    private readonly ErrorContainer _errors;
 
     public DirectoryWriter(string directory)
+        : this(directory, errors: null)
+    {
+    }
+
+    internal DirectoryWriter(string directory, ErrorContainer errors)
     {
         _directory = directory;
+        _errors = errors;
     }
 
     // Remove all subdirectories. This is important to avoid have previous
@@ -100,7 +107,7 @@ public class DirectoryWriter
 
     public void WriteAllText(string subdir, FilePath filename, string text)
     {
-        var path = Path.Combine(_directory, subdir, filename.ToPlatformPath());
+        var path = GetFullPathInDirectory(subdir, filename.ToPlatformPath());
         EnsureFileDirExists(path);
         File.WriteAllText(path, text);
     }
@@ -108,7 +115,7 @@ public class DirectoryWriter
     // Use this if the filename is already escaped.
     public void WriteAllText(string subdir, string filename, string text)
     {
-        var path = Path.Combine(_directory, subdir, filename);
+        var path = GetFullPathInDirectory(subdir, filename);
 
         // Check for collision so that we don't overwrite an existing file.
         if (File.Exists(path))
@@ -122,9 +129,29 @@ public class DirectoryWriter
 
     public void WriteAllBytes(string subdir, FilePath filename, byte[] bytes)
     {
-        var path = Path.Combine(_directory, subdir, filename.ToPlatformPath());
+        var path = GetFullPathInDirectory(subdir, filename.ToPlatformPath());
         EnsureFileDirExists(path);
         File.WriteAllBytes(path, bytes);
+    }
+
+    /// <summary>
+    /// Combines <paramref name="subdir"/> and <paramref name="relativePath"/> with this writer's directory
+    /// and returns the normalized full path, ensuring it is contained within this writer's directory.
+    /// </summary>
+    private string GetFullPathInDirectory(string subdir, string relativePath)
+    {
+        var directoryFullPath = FilePath.AppendDirectorySeparatorChar(Path.GetFullPath(_directory));
+        var combinedRelativePath = Path.Combine(subdir, relativePath);
+
+        // Both paths are normalized from the same prefix, so an exact comparison is sufficient.
+        var fullPath = Path.GetFullPath(Path.Combine(directoryFullPath, combinedRelativePath));
+        if (FilePath.HasRelativeSegment(combinedRelativePath) || !fullPath.StartsWith(directoryFullPath, StringComparison.Ordinal))
+        {
+            _errors?.ValidationError($"Path '{combinedRelativePath}' is not within the output directory.");
+            throw new DocumentException();
+        }
+
+        return fullPath;
     }
 
     // System.IO.File's built in functions fail if the directory doesn't already exist. 

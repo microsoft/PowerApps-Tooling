@@ -4,6 +4,7 @@
 using Microsoft.PowerPlatform.Formulas.Tools;
 using Microsoft.PowerPlatform.Formulas.Tools.IO;
 using System.IO;
+using System.IO.Compression;
 using System.Text.Json;
 
 namespace PAModelTests;
@@ -63,6 +64,69 @@ public class ErrorTests
 
         // should throw on null
         Assert.ThrowsExactly<DocumentException>(() => DirectoryWriter.EnsureFileDirExists(path));
+    }
+
+    [TestMethod]
+    [DataRow(@"Assets\..\..\..\added.txt")]
+    [DataRow(@"..\..\added.txt")]
+    [DataRow(@"Assets/../../added.txt")]
+    [DataRow(@"Assets\.\added.png")]
+    public void LoadMsAppWithInvalidEntryPath(string entryName)
+    {
+        using var tempDir = new TempDir();
+        Directory.CreateDirectory(tempDir.Dir);
+        var msappPath = Path.Combine(tempDir.Dir, "app.msapp");
+        File.Copy(PathToValidMsapp, msappPath);
+
+        using (var stream = new FileStream(msappPath, FileMode.Open, FileAccess.ReadWrite))
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Update))
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(entryName).Open());
+            writer.Write("content");
+        }
+
+        (var doc, var errors) = CanvasDocument.LoadFromMsapp(msappPath);
+
+        doc.Should().BeNull();
+        errors.Should().Contain(e => e.Code == ErrorCode.CantReadMsApp && e.Message.Contains(entryName));
+    }
+
+    [TestMethod]
+    public void DirectoryWriterRejectsPathsOutsideDirectory()
+    {
+        using var tempDir = new TempDir();
+        var outputDir = Path.Combine(tempDir.Dir, "a", "output");
+        var errors = new ErrorContainer();
+        var writer = new DirectoryWriter(outputDir, errors);
+
+        Assert.ThrowsExactly<DocumentException>(() => writer.WriteAllBytes("Assets", new FilePath("..", "..", "added.bin"), [1, 2, 3]));
+        Assert.ThrowsExactly<DocumentException>(() => writer.WriteAllText("Other", new FilePath("..", "..", "output2", "added.txt"), "text"));
+        Assert.ThrowsExactly<DocumentException>(() => writer.WriteAllText("", Path.Combine(tempDir.Dir, "added.txt"), "text"));
+        Assert.ThrowsExactly<DocumentException>(() => writer.WriteAllBytes("Assets", new FilePath("Images", ".."), [1, 2, 3]));
+
+        errors.Should().HaveCount(4).And.OnlyContain(e => e.Code == ErrorCode.ValidationError);
+        Directory.Exists(tempDir.Dir).Should().BeFalse("nothing should have been written");
+
+        // Paths within the directory continue to work.
+        writer.WriteAllText("Src", new FilePath("sub", "file.txt"), "text");
+        File.ReadAllText(Path.Combine(outputDir, "Src", "sub", "file.txt")).Should().Be("text");
+    }
+
+    [TestMethod]
+    public void SaveToSourcesWithInvalidAssetPath()
+    {
+        using var tempDir = new TempDir();
+        var sourcesDir = Path.Combine(tempDir.Dir, "a", "sources");
+
+        (var doc, var loadErrors) = CanvasDocument.LoadFromMsapp(PathToValidMsapp);
+        loadErrors.HasErrors.Should().BeFalse();
+        var assetName = new FilePath("..", "..", "added.txt");
+        doc._assetFiles.Add(assetName, new FileEntry { Name = assetName, RawBytes = [1, 2, 3] });
+
+        var errors = doc.SaveToSources(sourcesDir);
+
+        errors.Should().Contain(e => e.Code == ErrorCode.ValidationError);
+        Directory.EnumerateFiles(tempDir.Dir, "added.txt", SearchOption.AllDirectories).Should().BeEmpty();
     }
 
     [TestMethod]

@@ -77,6 +77,18 @@ public class FilePath
     }
 
     /// <summary>
+    /// Returns true if any segment of <paramref name="path"/> is a relative segment ("." or ".."),
+    /// treating both '\' and '/' as segment separators.
+    /// </summary>
+    internal static bool HasRelativeSegment(string path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+
+        return path.Split('\\', '/').Any(segment => segment is "." or "..");
+    }
+
+    /// <summary>
     /// Relative path of the file depends on the fileType. eg: Image files go into "Assets\Images\"
     /// </summary>
     public static string GetResourceRelativePath(ContentKind contentType)
@@ -135,7 +147,7 @@ public class FilePath
         return relativePath;
     }
 
-    private static string AppendDirectorySeparatorChar(string fullDirectory)
+    internal static string AppendDirectorySeparatorChar(string fullDirectory)
     {
         // Append a slash only if the path does not already have a slash.
         if (!fullDirectory.EndsWith(Path.DirectorySeparatorChar.ToString()))
