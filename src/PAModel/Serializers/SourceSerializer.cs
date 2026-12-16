@@ -517,7 +517,7 @@ internal static partial class SourceSerializer
     // Write out to a directory (this shards it)
     public static void SaveAsSource(CanvasDocument app, string directory2, ErrorContainer errors)
     {
-        var dir = new DirectoryWriter(directory2);
+        var dir = new DirectoryWriter(directory2, errors);
         dir.DeleteAllSubdirs(errors);
 
         // Shard templates, parse for default values
